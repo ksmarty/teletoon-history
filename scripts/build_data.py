@@ -121,19 +121,32 @@ def clean_title(raw: str) -> str:
     return WS.sub(" ", t).strip(" -–,;:")
 
 
+INVERTED = re.compile(r"^(.*\S)\s*[,;]\s*(the|a|an)\s*$", re.I)
+# "Classic Spider-Man Series The": the article was typed last without a
+# comma. Only for multi-word stems, so "Who Is The" style names survive.
+INVERTED_BARE = re.compile(r"^(\S+(?:\s+\S+)+)\s+(the|a|an)\s*$", re.I)
 SEASON_PACK = re.compile(r"\s*[-,;]?\s*seasons?\s+[0-9ivxlc]+.*$", re.I)
 
 
 def strip_qualifiers(t: str) -> str:
     """Remove traffic-department suffixes while keeping the original casing."""
     t = HOLIDAY.sub("", t)
-    m = re.match(r"^(.*\S)\s*[,;]\s*(the|a|an)\s*$", t, re.I)
-    if m:
-        t = f"{m.group(2).capitalize()} {m.group(1)}"
     t = SEASON_PACK.sub("", t)
+    # One loop for both jobs, and it runs to a fixed point: the traffic
+    # department's "Name; The (post 4)" only becomes invertible *after* the
+    # qualifier is gone, and doing the inversion once up front left
+    # "Fly Tales; The" and "The Fly Tales" as two separate shows.
     prev = None
     while prev != t:
         prev = t
+        m = INVERTED.match(t)
+        if not m and len(t) < 46 and not re.search(r"\b(?:of|and|in|on|to|for|with|a|an)\s*$", t, re.I):
+            # Not near the 50-char field limit and not a truncated phrase:
+            # "Classic Spider-Man Series The" was typed with the article last.
+            m = INVERTED_BARE.match(t)
+        if m:
+            t = f"{m.group(2).capitalize()} {m.group(1)}"
+            continue
         for rx in STRIP_RULES:
             stripped = rx.sub("", t)
             if stripped != t:
@@ -229,6 +242,103 @@ def blank():
     }
 
 
+ARTICLES = {"the", "a", "an"}
+
+
+def _canon(title: str) -> str:
+    """Title with articles removed from both ends: "The Smurfs" and "Smurfs"
+    are the same run of episodes typed two ways, "Batman" and "The Batman" are
+    not (so this key only ever proposes a merge, it never forces one)."""
+    w = re.sub(r"[^a-z0-9]+", " ", title.lower()).split()
+    while w and w[0] in ARTICLES:
+        w.pop(0)
+    while w and w[-1] in ARTICLES:
+        w.pop()
+    return " ".join(w)
+
+
+def merge_articles(recs):
+    """Fold a stray spelling into the record that carries the show.
+
+    Only when the article is the sole difference AND the stray accounts for at
+    most 5% of the airings, which keeps genuinely different shows apart: the
+    2005 "Batman" (2,375 airings) and the 2004 "The Batman" (1,374) stay
+    separate, while a 5-airing "Untalkative Bunny" joins its 5,582-airing
+    "The Untalkative Bunny"."""
+    groups = collections.defaultdict(list)
+    for key in recs:
+        # group on the record key, not on the busiest raw variant: variants
+        # carry suffixes like "(30)" or "(2007429)" that would split a group
+        groups[_canon(key)].append(key)
+
+    merged = {}
+    for canon, keys in groups.items():
+        if len(keys) < 2:
+            continue
+        keys.sort(key=lambda k: recs[k]["airings"], reverse=True)
+        keep = keys[0]
+        for k in keys[1:]:
+            small, big = recs[k], recs[keep]
+            share = small["airings"] / max(big["airings"], 1)
+            contained = (
+                small["first"] is not None
+                and big["first"] is not None
+                and big["first"] <= small["first"]
+                and small["last"] <= big["last"]
+            )
+            disjoint = (
+                small["first"] is not None
+                and big["first"] is not None
+                and (small["last"] < big["first"] or big["last"] < small["first"])
+            )
+            # A stray spelling is one of: rare overall; a short run inside the
+            # other's window; or a short run on either side of it, the pattern
+            # of a log that changed how it wrote the name (Goonies 2011-13 then
+            # The Goonies 2014-15). Two shows that each hold their own audience
+            # in the same years -- Batman 2,375 vs The Batman 1,374 -- keep
+            # their own cards, which is why share is capped at 0.35.
+            # Two short runs on opposite sides of a gap are one title the log
+            # spelled differently after a break (Goonies 22 in 2011-13, The
+            # Goonies 9 in 2014-15): merge whatever the split, as long as both
+            # sides are small. A series with thousands of airings is never
+            # treated this way, so Batman and The Batman stay apart.
+            related = (
+                disjoint and small["airings"] <= 40 and big["airings"] <= 400
+            ) or (small["airings"] <= 40 and big["airings"] <= 40)
+            if share > 0.05 and not (
+                related
+                or (share <= 0.35 and (contained or disjoint or small["airings"] <= 40))
+            ):
+                continue
+            d = recs[k]
+            keep_r = recs[keep]
+            keep_r["variants"].update(d["variants"])
+            keep_r["airings"] += d["airings"]
+            keep_r["seconds"] += d["seconds"]
+            keep_r["months"].update(d["months"])
+            keep_r["years"].update(d["years"])
+            keep_r["durations"].extend(d["durations"])
+            keep_r["hours"].update(d["hours"])
+            keep_r["dows"].update(d["dows"])
+            keep_r["episodes"] |= d["episodes"]
+            keep_r["holiday"] = keep_r["holiday"] or d["holiday"]
+            for side in ("retro", "teletoon"):
+                keep_r["channels"][side] = keep_r["channels"].get(side, 0) + d["channels"].get(side, 0)
+            if d["first"] and (keep_r["first"] is None or d["first"] < keep_r["first"]):
+                keep_r["first"] = d["first"]
+            if d["last"] and (keep_r["last"] is None or d["last"] > keep_r["last"]):
+                keep_r["last"] = d["last"]
+            if len(keep_r["samples"]) < 400:
+                keep_r["samples"].extend(d["samples"][: 400 - len(keep_r["samples"])])
+            merged[k] = keep
+
+    for k in merged:
+        recs.pop(k, None)
+    if merged:
+        print(f"folded {len(merged)} stray article spellings", file=sys.stderr)
+    return recs, merged
+
+
 def main():
     recs = collections.defaultdict(blank)
     for title, extra, date, start, dur, retro in parse_zips():
@@ -257,6 +367,7 @@ def main():
         if m:
             r["episodes"].add(m.group(1))
 
+    recs, _ = merge_articles(recs)
     print(f"unique titles: {len(recs)}", file=sys.stderr)
     return recs
 

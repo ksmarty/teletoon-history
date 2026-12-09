@@ -467,6 +467,7 @@ export default function App() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const input = useRef(null);
   const sentinel = useRef(null);
+  const firstSync = useRef(true);
 
   /* The hash carries the search, the filters and the open title: a find can be
      shared, reloaded, or sent to a phone by pasting one link. */
@@ -603,6 +604,14 @@ export default function App() {
   }, [limit, results.length]);
 
   useEffect(() => {
+    /* Never rewrite the fragment on the first render: the effect above has just
+       seeded the state from the incoming hash, but this one still sees the
+       empty initial state and would replace a shared link with "" before React
+       re-renders. Skipping the first pass leaves a pasted link untouched. */
+    if (firstSync.current) {
+      firstSync.current = false;
+      return;
+    }
     if (!open) window.history.replaceState(null, "", hashFor(null));
   }, [query, type, tag, theme, months]);
 

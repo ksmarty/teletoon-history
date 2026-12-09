@@ -22,8 +22,9 @@ Scripts in `scripts/` turn that into `src/data/catalogue.json`:
 | --- | --- |
 | `parse_logs.py` | Unpacks the yearly archives, reads both the `PGRTOON` and `PGRTOONR` record codes, merges season packs back onto their series, strips traffic flags and suffixes, and classifies each title (series / movie / special / short) from its airing count and typical slot length. |
 | `enrich.py` | Looks each title up on Wikipedia (English and French) and Wikidata: French title, country, first-release year, genre, and an article image — accepted only when the candidate's labels or aliases actually match the logged title. |
-| `fetch_art.py` | Mirrors the accepted images into `public/art/` so the common titles ship their own artwork instead of hot-linking Wikimedia. Resumable and rate-limited: re-run it to repair gaps. 450 of 779 are mirrored; the rest fall back to their `upload.wikimedia.org` URL and degrade to a monogram if that fails. |
+| `fetch_art.py` | Mirrors the accepted images into `public/art/` so the common titles ship their own artwork instead of hot-linking Wikimedia. Resumable and rate-limited: re-run it to repair gaps. 450 of 760 are mirrored; the rest fall back to their `upload.wikimedia.org` URL and degrade to a monogram if that fails. |
 | `tag_themes.py` | Tags what each title is *about* — Christmas, Halloween, Easter, Valentine's, space, superheroes, spooky, mystery, animals and so on — by matching word-boundary keywords in the logged titles, their variants and their French title, plus a pass over the Wikidata genres. The Wikipedia article title is deliberately *not* searched: a neighbour article ("Howl-oween" resolving to the Easter special) would otherwise mislabel a cartoon. |
+| `build_data.py` | Assembles `data/titles.json`: merges season packs, strips traffic flags, classifies each title, and folds the log's stray spellings of one name ("Fly Tales; The" and "The Fly Tales") onto the busiest record. Only a record that differs by a bare article is folded, and only when it is plainly the same thing — rare overall, a short run inside the other's window, or a short run on either side of a gap. Two series that each hold their own audience, like *Batman* and *The Batman*, keep their own cards. |
 | `build_site_data.py` | Emits `src/data/catalogue.json` — compact records plus the facet metadata the UI needs. |
 
 Enrichment is deliberately conservative: a wrong thumbnail is worse than no
@@ -69,14 +70,14 @@ a single HTML file plus `assets/` and `art/`.
 - **What it's about** tags the content rather than the slot: Christmas,
   Halloween, Easter, Valentine's, space & robots, fantasy, animals, superheroes,
   spooky, mystery, sports, music and so on. The **Holiday** chip is a union of
-  the four dated holidays, so one tap finds all 89 holiday titles. 809 of 1,609
+  the four dated holidays, so one tap finds all 89 holiday titles. 795 of 1,585
   titles carry at least one theme; the rest are plain.
 - The grid loads a page at a time: approaching the bottom pulls the next 48
   cards, images are `loading="lazy"`, and the button underneath stays as the
   labelled fallback for browsers without `IntersectionObserver`.
 - **Sort** by most aired, A–Z, newest first or longest episodes.
-- Every filter is a facet over the log itself, so the counts are real: 1,609
-  titles, 977,727 airings, 1,037 with a French title, 779 with artwork
+- Every filter is a facet over the log itself, so the counts are real: 1,585
+  titles, 977,755 airings, 1,016 with a French title, 760 with artwork
 (450 mirrored locally, 329 hot-linked, the remainder monogram-only).
 - A title's sheet lists its run, episode count, airing years and the external
   references (Wikipedia, Wikidata) that were used, so every claim is traceable.

@@ -1,14 +1,14 @@
 {
- "generated": "2026-12-09T05:27:45.127313Z",
- "titles": 1610,
+ "generated": "2026-12-09T14:35:40.314234Z",
+ "titles": 1585,
  "airings": 977755,
- "minutes": 13641763,
+ "minutes": 13641764,
  "first": "1999-08-01",
  "last": "2015-11-30",
  "types": {
-  "series": 1070,
-  "movie": 286,
+  "series": 1053,
+  "movie": 280,
   "short": 173,
-  "special": 81
+  "special": 79
  }
 }
