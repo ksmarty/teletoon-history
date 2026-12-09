@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>QA flow</title>
+    <style>
+      body { margin: 0; background: #06060a; color: #d8d6e0; font: 12px ui-monospace, monospace; }
+      #frame { width: 390px; height: 844px; border: 0; }
+      #out { white-space: pre-wrap; padding: 8px; }
+    </style>
+  </head>
+  <body>
+    <!-- Drives the real app in a 390px frame: type a query, open a card, open
+         the filter panel, and print what happened as JSON. Used from
+         `chromium --headless --dump-dom` when a screenshot is not available. -->
+    <iframe id="frame" title="app at 390"></iframe>
+    <pre id="out">pending</pre>
+    <script>
+      const base = location.pathname.replace(/[^/]*$/, "");
+      const frame = document.getElementById("frame");
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const log = {};
+
+      const until = async (doc, sel, tries = 80) => {
+        for (let i = 0; i < tries; i += 1) {
+          const el = doc.querySelector(sel);
+          if (el) return el;
+          await wait(100);
+        }
+        return null;
+      };
+
+      const w = Number(new URLSearchParams(location.search).get("w") || 390);
+      frame.style.width = w + "px";
+      log.width = w;
+      frame.src = base + (new URLSearchParams(location.search).get("hash") || "");
+      frame.addEventListener("load", async () => {
+        const doc = frame.contentDocument;
+        try {
+          await until(doc, ".card");
+          log.initialCards = doc.querySelectorAll(".card").length;
+          log.initialCount = (doc.querySelector(".count") || {}).textContent;
+
+          // React keeps its own value tracker, so assigning .value directly is
+          // invisible to it; go through the prototype setter like a real keypress.
+          const input = doc.querySelector(".search input");
+          const setValue = Object.getOwnPropertyDescriptor(
+            frame.contentWindow.HTMLInputElement.prototype,
+            "value",
+          ).set;
+          input.focus();
+          setValue.call(input, "scooby");
+          input.dispatchEvent(new frame.contentWindow.Event("input", { bubbles: true }));
+          await wait(900);
+          log.afterSearchCount = (doc.querySelector(".count") || {}).textContent;
+          log.afterSearchCards = doc.querySelectorAll(".card").length;
+          log.searchValue = input.value;
+          log.searchHash = frame.contentWindow.location.hash;
+
+          const first = doc.querySelector(".card");
+          log.firstCardTitle = (first.querySelector("h3") || {}).textContent;
+          first.click();
+          await until(doc, ".sheet");
+          await wait(400);
+          const sheet = doc.querySelector(".sheet");
+          log.sheetTitle = (sheet.querySelector("h2") || {}).textContent;
+          log.sheetFacts = [...sheet.querySelectorAll(".fact")].map((f) => f.textContent.trim()).slice(0, 4);
+          log.sheetRows = [...sheet.querySelectorAll(".row")].map((r) => r.textContent.trim()).slice(0, 6);
+          log.sheetHero = !!sheet.querySelector(".thumb.hero");
+          log.hashWithRecord = frame.contentWindow.location.hash.slice(0, 40);
+          log.bodyLocked = doc.body.classList.contains("locked");
+
+          sheet.querySelector(".sheet-close").click();
+          await wait(400);
+          log.sheetClosed = !doc.querySelector(".sheet");
+          log.bodyUnlocked = !doc.body.classList.contains("locked");
+          log.hashAfterClose = frame.contentWindow.location.hash;
+
+          const filterBtn = [...doc.querySelectorAll("button")].find((b) => /Filters/i.test(b.textContent));
+          filterBtn.click();
+          await wait(500);
+          const panel = doc.querySelector(".filters.open");
+          log.filtersOpen = !!panel;
+          log.filterGroups = panel ? panel.children.length : 0;
+          log.filterLabels = panel
+            ? [...panel.querySelectorAll("h4, .fhead, legend")].map((h) => h.textContent.trim()).slice(0, 5)
+            : [];
+          log.filterPanelWidth = panel ? Math.round(panel.getBoundingClientRect().width) : null;
+          log.viewport = frame.contentWindow.innerWidth;
+          log.horizontalOverflow = doc.documentElement.scrollWidth > doc.documentElement.clientWidth + 1;
+        } catch (err) {
+          log.error = err.message;
+        }
+        document.getElementById("out").textContent = JSON.stringify(log, null, 1);
+      });
+    </script>
+  </body>
+</html>

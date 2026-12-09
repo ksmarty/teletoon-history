@@ -1,0 +1,9 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+
+# development screenshots and probes
+.qa-*.png
+*.log
