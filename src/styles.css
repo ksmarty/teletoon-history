@@ -674,7 +674,10 @@ footer p {
   max-height: 90dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 12px var(--pad) calc(26px + env(safe-area-inset-bottom));
+  /* No top padding: a sticky header inside a padded box sticks to the padding
+     edge, not the border edge, which left a 12px window above the bar where the
+     poster slid through as a strip of artwork. The bar owns the top inset now. */
+  padding: 0 var(--pad) calc(26px + env(safe-area-inset-bottom));
   background: #12121a;
   border: 1px solid var(--line);
   border-radius: 20px 20px 0 0;
@@ -699,7 +702,7 @@ footer p {
   display: grid;
   place-items: center;
   min-height: 46px;
-  margin: -12px calc(-1 * var(--pad)) 0;
+  margin: 0 calc(-1 * var(--pad)) 12px;
   padding: 8px var(--pad);
   /* Opaque, not translucent: with a gradient the hero title slid under the bar
      and read as a clipped line of text. A solid strip that matches the sheet
