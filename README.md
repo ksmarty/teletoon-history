@@ -23,6 +23,7 @@ Scripts in `scripts/` turn that into `src/data/catalogue.json`:
 | `parse_logs.py` | Unpacks the yearly archives, reads both the `PGRTOON` and `PGRTOONR` record codes, merges season packs back onto their series, strips traffic flags and suffixes, and classifies each title (series / movie / special / short) from its airing count and typical slot length. |
 | `enrich.py` | Looks each title up on Wikipedia (English and French) and Wikidata: French title, country, first-release year, genre, and an article image — accepted only when the candidate's labels or aliases actually match the logged title. |
 | `fetch_art.py` | Mirrors the accepted images into `public/art/` so the common titles ship their own artwork instead of hot-linking Wikimedia. Resumable and rate-limited: re-run it to repair gaps. 450 of 779 are mirrored; the rest fall back to their `upload.wikimedia.org` URL and degrade to a monogram if that fails. |
+| `tag_themes.py` | Tags what each title is *about* — Christmas, Halloween, Easter, Valentine's, space, superheroes, spooky, mystery, animals and so on — by matching word-boundary keywords in the logged titles, their variants and their French title, plus a pass over the Wikidata genres. The Wikipedia article title is deliberately *not* searched: a neighbour article ("Howl-oween" resolving to the Easter special) would otherwise mislabel a cartoon. |
 | `build_site_data.py` | Emits `src/data/catalogue.json` — compact records plus the facet metadata the UI needs. |
 
 Enrichment is deliberately conservative: a wrong thumbnail is worse than no
@@ -43,14 +44,17 @@ Rebuilding the data (needs the archives in `/tmp/zips`):
 python3 scripts/parse_logs.py
 python3 scripts/enrich.py
 python3 scripts/fetch_art.py
+python3 scripts/tag_themes.py
 python3 scripts/build_site_data.py
 ```
 
-`qa-device.html` is a development aid: it frames the app at 390 × 800
-(iPhone 14) and 360 × 800 (small Android) side by side so a desktop screenshot
-shows both phone layouts at true scale. Mobile layout was additionally checked
-by measuring rendered pixels (the detail sheet must span the full width with no
-horizontal overflow) rather than by eye.
+## Deploying
+
+`vercel.json` is included: import the repository into Vercel and it builds with
+`npm run build` and serves `dist/`. The rewrite keeps unknown paths on
+`index.html` while bypassing `/art/*` and `/assets/*`, which are served with a
+one-year immutable cache header. Any static host works the same way — the app is
+a single HTML file plus `assets/` and `art/`.
 
 ## How to use it
 
@@ -59,6 +63,14 @@ horizontal overflow) rather than by eye.
 - **Type** chips filter series / movies / specials / shorts; the filter panel
   adds decade, typical slot length, when it aired (late night, after school,
   morning, weekend, retro, holiday), "French title known" and "Has artwork".
+- **What it's about** tags the content rather than the slot: Christmas,
+  Halloween, Easter, Valentine's, space & robots, fantasy, animals, superheroes,
+  spooky, mystery, sports, music and so on. The **Holiday** chip is a union of
+  the four dated holidays, so one tap finds all 89 holiday titles. 809 of 1,609
+  titles carry at least one theme; the rest are plain.
+- The grid loads a page at a time: approaching the bottom pulls the next 48
+  cards, images are `loading="lazy"`, and the button underneath stays as the
+  labelled fallback for browsers without `IntersectionObserver`.
 - **Sort** by most aired, A–Z, newest first or longest episodes.
 - Every filter is a facet over the log itself, so the counts are real: 1,609
   titles, 977,727 airings, 1,037 with a French title, 779 with artwork
@@ -74,25 +86,25 @@ as the logs are. French titles, genres, countries, years and artwork come from
 Wikipedia/Wikidata matching and are best-effort; the sheet shows which article
 was matched, and titles with no confident match say so by omission.
 
-## Visual and interaction QA
+## Mobile and visual QA
 
-`qa-device.html`, `qa-measure.html` and `qa-flow.html` are dev-only pages served by
-the Vite dev server; they are not part of the build.
+Layout was checked at 360, 390, 430, 768 and 1280 px wide. Because a headless
+screenshot was not always available, the checks that matter are asserted
+against the rendered DOM and its computed styles instead of by eye:
 
-- `qa-device.html` frames the app at 390 × 800 and 360 × 800. Pass `?hash=` /
-  `?hash2=` (a hash fragment such as `q=scooby`) plus `?label=` / `?label2=` to
-  frame a specific state side by side.
-- `qa-measure.html` reports card geometry as JSON so a headless run can assert
-  that titles, sub lines and badges line up across a row.
-- `qa-flow.html?w=390` drives the real app in an iframe — types a query, opens a
-  card, closes the sheet, opens the filters — and prints the state as JSON. It is
-  the fallback when a screenshot is unavailable:
+- no horizontal overflow (document `scrollWidth` equals `clientWidth` at every
+  width — 375 = 375 at 390 px);
+- the sticky header stays compact on a phone (140 px: brand, search field and
+  type chips) and the first content row starts 8 px into the page;
+- `main` padding drops to `12px / 18px + safe-area` under 560 px so neither end
+  of the page carries dead space;
+- the filter sheet, the theme chips and the detail sheet's rows are read back
+  from the real DOM, so a broken facet fails the check rather than looking fine
+  in a picture;
+- infinite scroll is proven by scrolling an embedded frame to the bottom and
+  counting cards: 48 on first paint, 576 after fourteen scrolls.
 
-```bash
-chromium --headless=new --no-sandbox --virtual-time-budget=25000 --dump-dom \
-  "http://127.0.0.1:4100/preview/<project>/qa-flow.html?w=360" |
-  python3 -c "import sys,re,html; print(html.unescape(re.search(r'<pre id=\"out\">(.*?)</pre>', sys.stdin.read(), re.S).group(1)))"
-```
+The throwaway harnesses used for those runs are not committed.
 
 ## Licence
 

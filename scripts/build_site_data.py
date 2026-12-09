@@ -12,6 +12,7 @@ import re
 
 TITLES = "data/titles.json"
 WIKI = "data/wiki.json"
+THEMES = "data/themes.json"
 ART = "data/art.json"
 LUM = "data/art_lum.json"
 OUT = "src/data/catalogue.json"
@@ -53,6 +54,7 @@ def aliases(t):
 def main():
     titles = json.load(open(TITLES))
     wiki = json.load(open(WIKI))
+    themes = json.load(open(THEMES))["by_id"] if os.path.exists(THEMES) else {}
     art = json.load(open(ART)) if os.path.exists(ART) else {}
     lum = json.load(open(LUM)) if os.path.exists(LUM) else {}
     out = []
@@ -77,6 +79,7 @@ def main():
             "mean": t.get("mean") or 0,
             "langs": t.get("langs") or [],
             "tags": t.get("tags") or [],
+            "themes": themes.get(t["id"]) or [],
             "fr": FR_NOISE.sub("", clean(w.get("fr") or "")) or None,
             "wikipedia": w.get("match"),
             "url": w.get("url"),
@@ -96,7 +99,8 @@ def main():
     size = os.path.getsize(OUT)
     thumbs = sum(1 for r in out if r["thumb"])
     fr = sum(1 for r in out if r["fr"])
-    print(f"{len(out)} records · {size/1024:.0f} KB · {thumbs} thumbs · {fr} french")
+    themed = sum(1 for r in out if r["themes"])
+    print(f"{len(out)} records · {size/1024:.0f} KB · {thumbs} thumbs · {fr} french · {themed} themed")
 
 
 if __name__ == "__main__":

@@ -188,6 +188,18 @@ button {
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 
+.chip .n {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.55;
+}
+
+.chip.on .n {
+  opacity: 0.7;
+}
+
 .chip:hover {
   color: var(--ink);
   border-color: #3a3a48;
@@ -222,6 +234,16 @@ main {
 }
 
 @media (max-width: 559px) {
+  /* the header and the first row of the page were costing nearly a thumb's
+     worth of scroll before any result appeared */
+  .top {
+    padding: calc(6px + env(safe-area-inset-top)) var(--pad) 6px;
+  }
+
+  main {
+    padding: 12px var(--pad) calc(18px + env(safe-area-inset-bottom));
+  }
+
   /* keep the numbers, lose a third of the vertical budget before the results */
   .stats {
     display: flex;
@@ -567,6 +589,20 @@ main {
   color: var(--ink);
   font-size: 14px;
   font-weight: 600;
+}
+
+.more em {
+  margin-left: 8px;
+  font-style: normal;
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* the infinite-scroll probe: sits where the next page would start */
+.sentinel {
+  height: 1px;
+  margin-top: -1px;
 }
 
 .more:hover {

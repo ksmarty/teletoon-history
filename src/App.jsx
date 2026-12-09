@@ -25,6 +25,55 @@ const SLOT_TAGS = [
   { id: "holiday", label: "Holiday" },
 ];
 
+/* Content themes: what a title is *about*, as opposed to the slot tags above,
+   which record *when* it aired. "Holiday" is a union of the four dated holidays
+   so one tap finds every Christmas, Halloween, Easter and Valentine's title. */
+const THEME_LABEL = {
+  christmas: "Christmas",
+  halloween: "Halloween",
+  easter: "Easter",
+  valentines: "Valentine's",
+  summer: "Summer",
+  school: "School",
+  sports: "Sports",
+  music: "Music",
+  space: "Space & robots",
+  fantasy: "Fantasy & magic",
+  animals: "Animals",
+  superhero: "Superheroes",
+  pirates: "Pirates & ninjas",
+  food: "Food",
+  mystery: "Mystery & spies",
+  horror: "Spooky & monsters",
+  anime: "Anime",
+  western: "Westerns",
+  toys: "Toys & games",
+  fairytale: "Fairy tales",
+};
+
+const HOLIDAY = new Set(["christmas", "halloween", "easter", "valentines"]);
+const isHoliday = (r) => (r.themes || []).some((t) => HOLIDAY.has(t));
+
+const THEME_COUNTS = (() => {
+  const c = {};
+  DATA.forEach((r) => (r.themes || []).forEach((t) => (c[t] = (c[t] || 0) + 1)));
+  return c;
+})();
+
+/* A chip that finds one title is noise, so thin themes stay out of the panel. */
+const THEMES = [
+  { id: "holiday", label: "Holiday", count: DATA.filter(isHoliday).length },
+  ...Object.keys(THEME_LABEL)
+    .filter((id) => (THEME_COUNTS[id] || 0) >= 3)
+    .sort((a, b) => THEME_COUNTS[b] - THEME_COUNTS[a])
+    .map((id) => ({ id, label: THEME_LABEL[id], count: THEME_COUNTS[id] })),
+];
+
+const themeWords = (r) =>
+  (r.themes || [])
+    .map((t) => THEME_LABEL[t] || t)
+    .concat(isHoliday(r) ? ["holiday", "holidays"] : []);
+
 const SORTS = [
   { id: "airings", label: "Most aired" },
   { id: "az", label: "A–Z" },
@@ -47,7 +96,17 @@ const KEYS = new Map(
   DATA.map((r) => [
     r.id,
     deaccent(
-      [r.title, ...(r.alias || []), r.fr, r.wikipedia, r.country, r.type, ...(r.tags || []), ...(r.genre || [])]
+      [
+        r.title,
+        ...(r.alias || []),
+        r.fr,
+        r.wikipedia,
+        r.country,
+        r.type,
+        ...(r.tags || []),
+        ...(r.genre || []),
+        ...themeWords(r),
+      ]
         .filter(Boolean)
         .join(" · ")
     ),
@@ -136,6 +195,7 @@ const Thumb = ({ r, size = "card" }) => {
           src={ASSET(r.thumb)}
           alt=""
           decoding="async"
+          loading="lazy"
           className={state === "ok" ? "on" : ""}
           onLoad={() => setState("ok")}
           onError={() => setState("fail")}
@@ -261,6 +321,9 @@ function Detail({ r, onClose }) {
           <Row label="Country">{r.country}</Row>
           <Row label="First released">{r.year}</Row>
           <Row label="Genre">{r.genre.join(", ")}</Row>
+          <Row label="What it's about">
+            {(r.themes || []).map((t) => THEME_LABEL[t] || t).join(" · ")}
+          </Row>
           <Row label="Tags">{r.tags.join(", ")}</Row>
         </div>
 
@@ -293,6 +356,7 @@ export default function App() {
   const [decade, setDecade] = useState("all");
   const [runtimeId, setRuntimeId] = useState("all");
   const [tag, setTag] = useState("all");
+  const [theme, setTheme] = useState("all");
   const [frOnly, setFrOnly] = useState(false);
   const [artOnly, setArtOnly] = useState(false);
   const [sort, setSort] = useState("airings");
@@ -300,6 +364,7 @@ export default function App() {
   const [open, setOpen] = useState(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const input = useRef(null);
+  const sentinel = useRef(null);
 
   /* The hash carries the search, the filters and the open title: a find can be
      shared, reloaded, or sent to a phone by pasting one link. */
@@ -309,6 +374,7 @@ export default function App() {
     if (q) p.set("q", q);
     if (type !== "all") p.set("type", type);
     if (tag !== "all") p.set("tag", tag);
+    if (theme !== "all") p.set("theme", theme);
     if (openId) p.set("t", openId);
     const s = p.toString();
     return s ? "#" + s : window.location.pathname + window.location.search;
@@ -319,6 +385,7 @@ export default function App() {
     if (p.get("q")) setQuery(p.get("q"));
     if (p.get("type")) setType(p.get("type"));
     if (p.get("tag")) setTag(p.get("tag"));
+    if (p.get("theme")) setTheme(p.get("theme"));
     if (p.get("filters") === "1") setFiltersOpen(true);
     const id = p.get("t");
     setOpen(id ? BY_ID.get(id) || null : null);
@@ -355,6 +422,10 @@ export default function App() {
     const list = DATA.filter((r) => {
       if (type !== "all" && r.type !== type) return false;
       if (tag !== "all" && !(r.tags || []).includes(tag)) return false;
+      if (theme !== "all") {
+        const hit = theme === "holiday" ? isHoliday(r) : (r.themes || []).includes(theme);
+        if (!hit) return false;
+      }
       if (frOnly && !r.fr) return false;
       if (artOnly && !r.thumb) return false;
       if (decade !== "all" && !(r.from <= Number(decade) + 9 && r.to >= Number(decade))) return false;
@@ -369,13 +440,34 @@ export default function App() {
       longest: (a, b) => b.median - a.median || b.airings - a.airings,
     }[sort];
     return list.sort(cmp);
-  }, [query, type, decade, runtimeId, tag, frOnly, artOnly, sort]);
+  }, [query, type, decade, runtimeId, tag, theme, frOnly, artOnly, sort]);
 
-  useEffect(() => setLimit(PAGE), [query, type, decade, runtimeId, tag, frOnly, artOnly, sort]);
+  useEffect(() => setLimit(PAGE), [query, type, decade, runtimeId, tag, theme, frOnly, artOnly, sort]);
+
+  /* Infinite scroll. The button below the grid stays as the labelled fallback
+     for browsers without IntersectionObserver, but on a phone the sentinel
+     simply keeps pulling pages as you approach it. */
+  useEffect(() => {
+    const node = sentinel.current;
+    if (!node || limit >= results.length || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        /* the observer fires once on registration, before the grid has laid
+           out, when the sentinel still sits at the top of the page: without
+           the scroll guard that first callback loaded two extra pages */
+        if (!entries.some((e) => e.isIntersecting)) return;
+        if (window.scrollY < 120) return;
+        setLimit((n) => Math.min(n + PAGE, results.length));
+      },
+      { rootMargin: "700px 0px" }
+    );
+    io.observe(node);
+    return () => io.disconnect();
+  }, [limit, results.length]);
 
   useEffect(() => {
     if (!open) window.history.replaceState(null, "", hashFor(null));
-  }, [query, type, tag]);
+  }, [query, type, tag, theme]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -393,6 +485,7 @@ export default function App() {
     (decade !== "all" ? 1 : 0) +
     (runtimeId !== "all" ? 1 : 0) +
     (tag !== "all" ? 1 : 0) +
+    (theme !== "all" ? 1 : 0) +
     (frOnly ? 1 : 0) +
     (artOnly ? 1 : 0);
 
@@ -401,6 +494,7 @@ export default function App() {
     setDecade("all");
     setRuntimeId("all");
     setTag("all");
+    setTheme("all");
     setFrOnly(false);
     setArtOnly(false);
   };
@@ -555,6 +649,35 @@ export default function App() {
           </div>
 
           <div className="filter-block">
+            <h4>What it's about</h4>
+            <div className="chips wrap">
+              <button
+                className={theme === "all" ? "chip on" : "chip"}
+                onClick={() => setTheme("all")}
+                aria-pressed={theme === "all"}
+              >
+                Any
+              </button>
+              {THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  className={theme === t.id ? "chip on" : "chip"}
+                  onClick={() => setTheme(t.id)}
+                  aria-pressed={theme === t.id}
+                  title={`${t.count} titles`}
+                >
+                  {t.label}
+                  <span className="n">{t.count}</span>
+                </button>
+              ))}
+            </div>
+            <p className="hint">
+              These describe the content, not the slot. “Holiday” gathers Christmas, Halloween, Easter and
+              Valentine's titles in one tap.
+            </p>
+          </div>
+
+          <div className="filter-block">
             <h4>Refine</h4>
             <div className="chips wrap">
               <button className={frOnly ? "chip on" : "chip"} onClick={() => setFrOnly((v) => !v)} aria-pressed={frOnly}>
@@ -586,9 +709,13 @@ export default function App() {
               ))}
             </div>
             {limit < results.length ? (
-              <button className="more" onClick={() => setLimit((n) => n + PAGE)}>
-                Load {Math.min(PAGE, results.length - limit)} more of {fmt(results.length - limit)}
-              </button>
+              <>
+                <div ref={sentinel} className="sentinel" aria-hidden="true" />
+                <button className="more" onClick={() => setLimit((n) => n + PAGE)}>
+                  Show {Math.min(PAGE, results.length - limit)} more
+                  <em>{fmt(results.length - limit)} left</em>
+                </button>
+              </>
             ) : null}
           </>
         )}
