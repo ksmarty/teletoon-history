@@ -74,6 +74,21 @@ const themeWords = (r) =>
     .map((t) => THEME_LABEL[t] || t)
     .concat(isHoliday(r) ? ["holiday", "holidays"] : []);
 
+const MONTHS = [
+  [1, "Jan"],
+  [2, "Feb"],
+  [3, "Mar"],
+  [4, "Apr"],
+  [5, "May"],
+  [6, "Jun"],
+  [7, "Jul"],
+  [8, "Aug"],
+  [9, "Sep"],
+  [10, "Oct"],
+  [11, "Nov"],
+  [12, "Dec"],
+];
+
 const SORTS = [
   { id: "airings", label: "Most aired" },
   { id: "az", label: "A–Z" },
@@ -86,6 +101,22 @@ const PAGE = 48;
 const deaccent = (s) =>
   (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
+/* Search has to survive the logs' punctuation. "Scooby-Doo" must answer to
+   "scooby doo", "G.I. Joe" to "g i joe", "Astro Boy" to "astroboy". Every run
+   of non-alphanumerics becomes a single space on both sides of the comparison,
+   so the two spellings meet in the middle. */
+/* "&" is spelled "and" in the logs and typed "and" by people, so both sides
+   normalise it the same way before punctuation is flattened. */
+const strip = (s) =>
+  deaccent(s)
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/* Filler words carry no signal in a word-by-word match: "the ren and stimpy
+   show" has to answer "ren stimpy". */
+const STOP = new Set(["the", "and", "of", "a", "an"]);
+
 /* artwork paths are stored absolute ("/art/x.png"); the bundle is served from
    a sub-path, so resolve them against Vite's base and leave remote URLs alone */
 const ASSET = (p) => (!p ? null : /^https?:/i.test(p) ? p : import.meta.env.BASE_URL + p.replace(/^\/+/, ""));
@@ -95,7 +126,7 @@ const BY_ID = new Map(DATA.map((r) => [r.id, r]));
 const KEYS = new Map(
   DATA.map((r) => [
     r.id,
-    deaccent(
+    strip(
       [
         r.title,
         ...(r.alias || []),
@@ -241,7 +272,7 @@ function YearBars({ r }) {
       {ys.map(([y, n]) => (
         <div key={y} className="bar" title={`${y}: ${fmt(n)} airings`}>
           <span style={{ height: `${Math.max(6, (n / max) * 100)}%` }} />
-          <em>{String(y).slice(2)}</em>
+          <em>{y}</em>
         </div>
       ))}
     </div>
@@ -257,6 +288,65 @@ const Row = ({ label, children }) =>
   ) : null;
 
 function Detail({ r, onClose }) {
+  const sheet = useRef(null);
+  const startY = useRef(null);
+  const dragY = useRef(0);
+  const raf = useRef(0);
+  const closing = useRef(false);
+
+  /* The drag writes straight to the element inside a rAF instead of going
+     through React state: a re-render per touchmove is what made the sheet
+     stutter, since every one of them re-rendered the poster, the bars and the
+     whole run list. */
+  const paint = () => {
+    const el = sheet.current;
+    if (!el) return;
+    el.style.transform = dragY.current ? `translateY(${dragY.current}px)` : "";
+  };
+
+  const onTouchStart = (e) => {
+    const el = sheet.current;
+    if (!el || el.scrollTop > 0) {
+      startY.current = null;
+      return;
+    }
+    startY.current = e.touches[0].clientY;
+    el.style.transition = "none";
+  };
+
+  const onTouchMove = (e) => {
+    if (startY.current == null) return;
+    const d = e.touches[0].clientY - startY.current;
+    /* Resistance after 40 px: the sheet stops tracking the finger one to one,
+       so the drag has weight instead of sliding like a stuck image. */
+    dragY.current = d <= 0 ? 0 : d < 40 ? d : 40 + (d - 40) * 0.55;
+    if (!raf.current) {
+      raf.current = requestAnimationFrame(() => {
+        raf.current = 0;
+        paint();
+      });
+    }
+  };
+
+  const onTouchEnd = () => {
+    const el = sheet.current;
+    startY.current = null;
+    if (!el) return;
+    const travelled = dragY.current;
+    el.style.transition = "transform .26s cubic-bezier(.2,.9,.25,1), opacity .2s ease";
+    if (travelled > 80 && !closing.current) {
+      closing.current = true;
+      el.style.transform = "translateY(100%)";
+      el.style.opacity = "0";
+      window.setTimeout(onClose, 190);
+      return;
+    }
+    dragY.current = 0;
+    paint();
+  };
+
+  useEffect(() => () => raf.current && cancelAnimationFrame(raf.current), []);
+
   useEffect(() => {
     const onKey = (e) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
@@ -275,11 +365,17 @@ function Detail({ r, onClose }) {
         aria-modal="true"
         aria-label={r.title}
         onClick={(e) => e.stopPropagation()}
+        ref={sheet}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
       >
-        <div className="sheet-grip" />
-        <button className="sheet-close" onClick={onClose} aria-label="Close">
-          <CloseIcon />
-        </button>
+        <div className="sheet-bar">
+          <div className="sheet-grip" />
+          <button className="sheet-close" onClick={onClose} aria-label="Close">
+            <CloseIcon />
+          </button>
+        </div>
 
         <div className="sheet-hero">
           <Thumb r={r} size="hero" />
@@ -305,10 +401,15 @@ function Detail({ r, onClose }) {
             <span>episodes logged</span>
           </div>
           <div className="fact">
-            <b>{r.median ? `${Math.round(r.median)}′` : "—"}</b>
+            <b>{r.median ? `${Math.round(r.median)} min` : "—"}</b>
             <span>typical slot</span>
           </div>
         </div>
+
+        <p className="cap first">
+          Typical slot = the median length of one logged airing — an 11-minute
+          cartoon in a half-hour block reads 11 min.
+        </p>
 
         <YearBars r={r} />
         <p className="cap">Airings per year in the CRTC log</p>
@@ -357,6 +458,7 @@ export default function App() {
   const [runtimeId, setRuntimeId] = useState("all");
   const [tag, setTag] = useState("all");
   const [theme, setTheme] = useState("all");
+  const [months, setMonths] = useState([]);
   const [frOnly, setFrOnly] = useState(false);
   const [artOnly, setArtOnly] = useState(false);
   const [sort, setSort] = useState("airings");
@@ -375,26 +477,39 @@ export default function App() {
     if (type !== "all") p.set("type", type);
     if (tag !== "all") p.set("tag", tag);
     if (theme !== "all") p.set("theme", theme);
+    if (months.length) p.set("m", months.join(","));
     if (openId) p.set("t", openId);
     const s = p.toString();
     return s ? "#" + s : window.location.pathname + window.location.search;
   };
 
   useEffect(() => {
-    const p = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-    if (p.get("q")) setQuery(p.get("q"));
-    if (p.get("type")) setType(p.get("type"));
-    if (p.get("tag")) setTag(p.get("tag"));
-    if (p.get("theme")) setTheme(p.get("theme"));
-    if (p.get("filters") === "1") setFiltersOpen(true);
-    const id = p.get("t");
-    setOpen(id ? BY_ID.get(id) || null : null);
+    /* The hash is the source of truth on load, on back/forward and on a pasted
+       link, so one reader covers all three: the mount, hashchange (a hand-edited
+       fragment) and popstate (history.pushState from openRecord). */
     const sync = () => {
-      const next = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("t");
-      setOpen(next ? BY_ID.get(next) || null : null);
+      const p = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+      setQuery(p.get("q") || "");
+      setType(p.get("type") || "all");
+      setTag(p.get("tag") || "all");
+      setTheme(p.get("theme") || "all");
+      setMonths(
+        (p.get("m") || "")
+          .split(",")
+          .map((n) => Number(n))
+          .filter((n) => n >= 1 && n <= 12)
+      );
+      setFiltersOpen(p.get("filters") === "1");
+      const id = p.get("t");
+      setOpen(id ? BY_ID.get(id) || null : null);
     };
+    sync();
     window.addEventListener("hashchange", sync);
-    return () => window.removeEventListener("hashchange", sync);
+    window.addEventListener("popstate", sync);
+    return () => {
+      window.removeEventListener("hashchange", sync);
+      window.removeEventListener("popstate", sync);
+    };
   }, []);
 
   const openRecord = (r) => {
@@ -417,7 +532,7 @@ export default function App() {
   }, []);
 
   const results = useMemo(() => {
-    const q = deaccent(query.trim());
+    const q = strip(query);
     const rt = RUNTIMES.find((x) => x.id === runtimeId);
     const list = DATA.filter((r) => {
       if (type !== "all" && r.type !== type) return false;
@@ -430,7 +545,14 @@ export default function App() {
       if (artOnly && !r.thumb) return false;
       if (decade !== "all" && !(r.from <= Number(decade) + 9 && r.to >= Number(decade))) return false;
       if (rt && rt.test && !rt.test(r.median)) return false;
-      if (q && !KEYS.get(r.id).includes(q)) return false;
+      if (months.length && !months.some((m) => (r.m || []).includes(m))) return false;
+      if (q) {
+        const hay = KEYS.get(r.id);
+        /* whole-phrase first ("batman beyond"), then every word somewhere
+           ("beyond batman") — which is how people actually type a half memory */
+        const words = q.split(" ").filter((w) => w && !STOP.has(w));
+        if (!hay.includes(q) && !(words.length && words.every((w) => hay.includes(w)))) return false;
+      }
       return true;
     });
     const cmp = {
@@ -439,10 +561,25 @@ export default function App() {
       recent: (a, b) => (b.last || "").localeCompare(a.last || "") || b.airings - a.airings,
       longest: (a, b) => b.median - a.median || b.airings - a.airings,
     }[sort];
-    return list.sort(cmp);
-  }, [query, type, decade, runtimeId, tag, theme, frOnly, artOnly, sort]);
+    /* A search is a question about one title, so relevance outranks the chosen
+       order; the order still decides between equally relevant hits. */
+    const rel = (r) => {
+      if (!q) return 0;
+      const t = strip(r.title);
+      if (t === q) return 5;
+      if (t.startsWith(q)) return 4;
+      if (t.includes(q)) return 3;
+      if ((r.alias || []).some((a) => strip(a).includes(q))) return 2;
+      if (r.fr && strip(r.fr).includes(q)) return 2;
+      return 1;
+    };
+    return list.sort((a, b) => rel(b) - rel(a) || cmp(a, b));
+  }, [query, type, decade, runtimeId, tag, theme, frOnly, artOnly, sort, months]);
 
-  useEffect(() => setLimit(PAGE), [query, type, decade, runtimeId, tag, theme, frOnly, artOnly, sort]);
+  useEffect(
+    () => setLimit(PAGE),
+    [query, type, decade, runtimeId, tag, theme, frOnly, artOnly, sort, months]
+  );
 
   /* Infinite scroll. The button below the grid stays as the labelled fallback
      for browsers without IntersectionObserver, but on a phone the sentinel
@@ -467,7 +604,7 @@ export default function App() {
 
   useEffect(() => {
     if (!open) window.history.replaceState(null, "", hashFor(null));
-  }, [query, type, tag, theme]);
+  }, [query, type, tag, theme, months]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -486,6 +623,7 @@ export default function App() {
     (runtimeId !== "all" ? 1 : 0) +
     (tag !== "all" ? 1 : 0) +
     (theme !== "all" ? 1 : 0) +
+    (months.length ? 1 : 0) +
     (frOnly ? 1 : 0) +
     (artOnly ? 1 : 0);
 
@@ -495,6 +633,7 @@ export default function App() {
     setRuntimeId("all");
     setTag("all");
     setTheme("all");
+    setMonths([]);
     setFrOnly(false);
     setArtOnly(false);
   };
@@ -646,6 +785,37 @@ export default function App() {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="filter-block">
+            <h4>Month of the year</h4>
+            <div className="chips wrap">
+              <button
+                className={months.length ? "chip" : "chip on"}
+                onClick={() => setMonths([])}
+                aria-pressed={!months.length}
+              >
+                Any
+              </button>
+              {MONTHS.map(([n, label]) => (
+                <button
+                  key={n}
+                  className={months.includes(n) ? "chip on" : "chip"}
+                  onClick={() =>
+                    setMonths((prev) =>
+                      prev.includes(n) ? prev.filter((x) => x !== n) : [...prev, n].sort((a, b) => a - b)
+                    )
+                  }
+                  aria-pressed={months.includes(n)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="hint">
+              Pick as many months as you like — a title matches if it was logged in any of them. Useful
+              for “that cartoon that only showed up around Christmas”.
+            </p>
           </div>
 
           <div className="filter-block">

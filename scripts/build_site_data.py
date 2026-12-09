@@ -17,7 +17,13 @@ ART = "data/art.json"
 LUM = "data/art_lum.json"
 OUT = "src/data/catalogue.json"
 
-NOISE = re.compile(r"(must not run|do not run|\(cd\)|%\s*cdn|^test\b)", re.I)
+# Titles that are not programmes at all: the logs carry a few operator notes.
+NOISE = re.compile(r"(must not run|do not run|^test\b)", re.I)
+
+# Rights and batch flags ride along on otherwise real titles — "Beyblade V -
+# Metal Masters (50% CDN)", "Scooby Doo (1-40) Renewal". Dropping the record
+# lost a show that really aired, so the flag is peeled off the title instead.
+FLAG = re.compile(r"\s*\(\s*\d+\s*%\s*[a-z]*\s*\)|\s*\(\s*cd\s*\)|\s+renewal\b", re.I)
 
 # French Wikipedia disambiguates with a trailing qualifier — "Inspecteur Gadget
 # (série télévisée d'animation, 1983)". Useful as a match signal, noise on a
@@ -59,13 +65,15 @@ def main():
     lum = json.load(open(LUM)) if os.path.exists(LUM) else {}
     out = []
     for t in titles:
-        if NOISE.search(t["title"]):
+        title = clean(FLAG.sub("", t["title"]))
+        if NOISE.search(title) or not title:
             continue
         w = wiki.get(t["id"]) or {}
         years = sorted(int(y) for y in (t.get("years") or {}))
         out.append({
             "id": t["id"],
-            "title": clean(t["title"]),
+            "title": title,
+            "rawTitle": clean(t["title"]) if title != clean(t["title"]) else None,
             "alias": aliases(t),
             "type": t["type"],
             "airings": t["airings"],
@@ -91,6 +99,9 @@ def main():
             "genre": w.get("genre") or [],
             "confidence": w.get("conf"),
             "y": [[int(y), int(t["years"][y])] for y in t.get("years") or {}],
+            # months of the year this title was ever logged in, 1-12, so the
+            # filter can answer "what aired in March?" without the full dates
+            "m": sorted({int(mo[5:7]) for mo in t.get("months") or []}),
         })
     out.sort(key=lambda r: -r["airings"])
     os.makedirs(os.path.dirname(OUT), exist_ok=True)

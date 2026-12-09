@@ -688,17 +688,38 @@ footer p {
   }
 }
 
+/* Sticky bar: the grip and the close button stay pinned to the top of the
+   sheet while the content scrolls underneath, so a long entry never hides the
+   only way out. It is opaque rather than blurred so a bright poster behind it
+   cannot wash the button out. */
+.sheet-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  min-height: 46px;
+  margin: -12px calc(-1 * var(--pad)) 0;
+  padding: 8px var(--pad);
+  /* Opaque, not translucent: with a gradient the hero title slid under the bar
+     and read as a clipped line of text. A solid strip that matches the sheet
+     lets content disappear cleanly behind it. */
+  background: #12121a;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05), 0 10px 18px -16px #000;
+}
+
 .sheet-grip {
   width: 44px;
   height: 4px;
-  margin: 0 auto 10px;
   border-radius: 999px;
   background: #34343f;
 }
 
 .sheet-close {
   position: absolute;
-  top: 12px;
+  top: 3px;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   right: var(--pad);
   display: grid;
   place-items: center;
@@ -706,8 +727,8 @@ footer p {
   height: 40px;
   border: 1px solid var(--line);
   border-radius: 50%;
-  background: #1b1b24;
-  color: var(--muted);
+  background: rgba(20, 20, 28, 0.92);
+  color: var(--fg);
 }
 
 .sheet-hero {
@@ -765,13 +786,23 @@ footer p {
 .bars {
   display: flex;
   align-items: flex-end;
-  gap: 4px;
-  height: 64px;
-  margin-top: 18px;
+  gap: 5px;
+  height: 74px;
+  margin-top: 16px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.bars::-webkit-scrollbar {
+  display: none;
 }
 
 .bar {
-  flex: 1;
+  /* full four-digit years need the room, so a long run of years scrolls
+     sideways instead of squeezing the labels into each other */
+  flex: 1 0 26px;
+  min-width: 26px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -788,9 +819,12 @@ footer p {
 }
 
 .bar em {
-  font-size: 9px;
+  font-size: 9.5px;
   font-style: normal;
+  letter-spacing: 0.01em;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .cap {

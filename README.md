@@ -62,7 +62,10 @@ a single HTML file plus `assets/` and `art/`.
   Accents and punctuation are ignored, so `telefrancais` finds `Téléfrançais`.
 - **Type** chips filter series / movies / specials / shorts; the filter panel
   adds decade, typical slot length, when it aired (late night, after school,
-  morning, weekend, retro, holiday), "French title known" and "Has artwork".
+  morning, weekend, retro, holiday), **month of the year** (aired in January,
+  in December, …), "French title known" and "Has artwork". A title that has run
+  in March and in December matches both months, which is how the seasonal
+  cartoons surface.
 - **What it's about** tags the content rather than the slot: Christmas,
   Halloween, Easter, Valentine's, space & robots, fantasy, animals, superheroes,
   spooky, mystery, sports, music and so on. The **Holiday** chip is a union of
@@ -77,7 +80,17 @@ a single HTML file plus `assets/` and `art/`.
 (450 mirrored locally, 329 hot-linked, the remainder monogram-only).
 - A title's sheet lists its run, episode count, airing years and the external
   references (Wikipedia, Wikidata) that were used, so every claim is traceable.
-- Title sheets are linkable: `#t=<id>` opens one directly.
+- Title sheets are linkable: `#t=<id>` opens one directly, and the whole view
+  state lives in the hash (`#q=…&type=movie&tag=christmas&theme=…&m=12&filters=1`),
+  so a filtered search can be pasted into a message and reopened exactly.
+- On a phone the sheet is dragged down to close: the drag has resistance past
+  40 px, is painted straight to the element inside a `requestAnimationFrame`
+  rather than through React state (a re-render per touchmove made it stutter),
+  and a flick past 80 px animates it off-screen. Scrolling inside the sheet
+  takes priority until it reaches the top.
+- The sheet header is a sticky, opaque strip holding the grip and the close
+  button, so a long run history scrolls underneath it instead of clipping
+  against it, and the close button never leaves the screen.
 
 ## Accuracy
 
